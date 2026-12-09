@@ -18,6 +18,6 @@ O projeto Supabase precisa da migração em `supabase/migrations`. O servidor gu
 
 ## Deploy na Vercel
 
-Importe o repositório GitHub como um projeto Vite. O arquivo `vercel.json` define a compilação para `dist` e o acesso direto às páginas da aplicação. A função `api/[...path].js` usa a mesma API do servidor local.
+Importe o repositório GitHub como um projeto Vite. O arquivo `vercel.json` define a compilação para `dist` e o acesso direto às páginas da aplicação. As funções em `api/` usam a mesma API do servidor local.
 
 No ambiente Production do projeto, configure `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` e `DRONE_PORTAL_SECRET`. Marque `DRONE_PORTAL_SECRET` como variável sensível. Para a confirmação de e-mail, adicione o domínio publicado e a rota `/entrar` às URLs permitidas no Supabase Auth. As credenciais locais ficam em `.env.local`.
