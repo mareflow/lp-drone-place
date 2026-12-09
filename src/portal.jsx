@@ -1,11 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { ArrowLeft, ArrowRight, CalendarDays, Check, Copy, Drone, KeyRound, LockKeyhole, Package, Search, ShieldCheck } from 'lucide-react'
-import { appointments, dateInput, dateTime, deliveryLabels, fromLocal, result } from './data'
-import { Badge, Brand, Button, ErrorMessage, Field, Hero, SelectOptions, Submit, SuccessMessage, Timeline, copyText } from './ui'
-import { Detail, ModelField } from './workshop'
+import { ArrowLeft, ArrowRight, Check, Drone, KeyRound, LockKeyhole, Package, Search, ShieldCheck, Truck } from 'lucide-react'
+import { dateTime, deliveryLabels, result } from './data'
+import { Badge, Brand, Button, ErrorMessage, Field, Hero, Submit, SuccessMessage, Timeline } from './ui'
+import { Detail } from './workshop'
 
-const emptyRequest = { customer_name: '', email: '', phone: '', model: '', description: '', delivery_method: 'shipping', appointment_at: '' }
-const flow = [['Solicitação', CalendarDays], ['Recebimento', Package], ['Manutenção', Drone], ['Entrega', ShieldCheck]]
+const flow = [['Envio', Truck], ['Recebimento', Package], ['Manutenção', Drone], ['Entrega', ShieldCheck]]
 const orderStage = {
   awaiting_shipping: 0, shipped: 0, received: 1, diagnosis: 2, awaiting_approval: 2,
   repair: 2, testing: 2, ready: 3, delivered: 4,
@@ -26,18 +25,13 @@ function TrackingSteps({ status }) {
   </ol>
 }
 
-export function PortalPage({ demo, onBack, onLogin, onRequest, onTrack }) {
-  const [tab, setTab] = useState('track')
-  const [request, setRequest] = useState(emptyRequest)
+export function PortalPage({ demo, onBack, onLogin, onTrack }) {
   const [code, setCode] = useState('')
   const [email, setEmail] = useState('')
   const [tracked, setTracked] = useState(null)
-  const [created, setCreated] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [copied, setCopied] = useState(false)
   const resultRef = useRef(null)
-  const change = key => event => setRequest(current => ({ ...current, [key]: event.target.value }))
 
   useEffect(() => {
     if (!tracked) return
@@ -46,11 +40,6 @@ export function PortalPage({ demo, onBack, onLogin, onRequest, onTrack }) {
     resultRef.current.scrollIntoView({ behavior, block: 'start' })
   }, [tracked])
 
-  function switchTab(next) {
-    setTab(next)
-    setError('')
-    setTracked(null)
-  }
   async function track(event) {
     event.preventDefault()
     setError('')
@@ -60,70 +49,25 @@ export function PortalPage({ demo, onBack, onLogin, onRequest, onTrack }) {
     catch (issue) { setError(issue.message) }
     finally { setBusy(false) }
   }
-  async function create(event) {
-    event.preventDefault()
-    setError('')
-    setCreated(null)
-    setBusy(true)
-    try {
-      const appointment = fromLocal(request.appointment_at)
-      if (!appointment || new Date(appointment) <= new Date()) throw new Error('Escolha uma data e hora futuras.')
-      const data = await onRequest({ ...request, appointment_at: appointment, email: request.email.trim().toLowerCase() })
-      setCreated(data)
-      setRequest(emptyRequest)
-      setCode(data.tracking_code)
-      setEmail(data.email)
-    } catch (issue) { setError(issue.message) }
-    finally { setBusy(false) }
-  }
-  async function copy() {
-    try { await copyText(created.tracking_code); setCopied(true) }
-    catch { setError('Selecione e copie o código exibido.') }
-  }
+
   return <div className="public-layout">
-    <header className="public-header"><Brand onClick={() => switchTab('track')} /><Button icon={demo ? ArrowLeft : LockKeyhole} onClick={demo ? onBack : onLogin}>{demo ? 'Voltar à oficina' : 'Área da equipe'}</Button></header>
+    <header className="public-header"><Brand onClick={() => window.scrollTo(0, 0)} /><Button icon={demo ? ArrowLeft : LockKeyhole} onClick={demo ? onBack : onLogin}>{demo ? 'Voltar à oficina' : 'Área da equipe'}</Button></header>
     <main className="public-main screen-enter">
       {demo && <div className="demo-banner">Portal de demonstração</div>}
-      <Hero className="portal-hero" heading="h1" title={<>Seu drone <br />na <span>Drone Place</span></>} description="Solicite um agendamento ou acompanhe o serviço até a entrega." />
+      <Hero className="portal-hero" heading="h1" title={<>Seu drone <br />na <span>Drone Place</span></>} description="Consulte o andamento da manutenção, do envio à entrega." />
 
       <section className="panel public-panel">
-        <div className="inline-tabs public-tabs">
-          <button className={tab === 'track' ? 'active' : ''} aria-pressed={tab === 'track'} onClick={() => switchTab('track')} disabled={busy}><Search size={17} />Acompanhar serviço</button>
-          <button className={tab === 'request' ? 'active' : ''} aria-pressed={tab === 'request'} onClick={() => switchTab('request')} disabled={busy}><CalendarDays size={17} />Solicitar agendamento</button>
-        </div>
-        <div key={tab} className="public-panel-body screen-enter">
-          {tab === 'track' ? <>
-            <h2>Acompanhe sua manutenção</h2><p className="muted">Informe o código de acompanhamento e o e-mail registrado na ordem.</p>
-            <form onSubmit={track}>
-              <div className="form-grid">
-                <Field label="Código de acompanhamento"><input value={code} required maxLength={30} onChange={event => setCode(event.target.value)} placeholder="DP-…" autoCapitalize="characters" /></Field>
-                <Field label="E-mail"><input type="email" value={email} required maxLength={254} onChange={event => setEmail(event.target.value)} placeholder="voce@exemplo.com" /></Field>
-              </div>
-              {demo && <button type="button" className="plain-link sample-fill" onClick={() => { setCode('DP-EXEMPLO1048'); setEmail('rafael@exemplo.com') }}>Preencher exemplo</button>}
-              <ErrorMessage message={error} />
-              <div className="form-submit-row"><Submit icon={Search} saving={busy} busyLabel="Consultando…">Consultar ordem</Submit></div>
-            </form>
-          </> : <>
-            <h2>Solicite um agendamento</h2><p className="muted">Escolha um horário de preferência. A oficina confirma a reserva pelo andamento no portal.</p>
-            {created ? <div className="portal-confirmation">
-              <SuccessMessage><strong>Solicitação {created.code} registrada</strong><br />Guarde seu código e consulte o portal para acompanhar a confirmação.</SuccessMessage>
-              <div className="tracking-box"><div><strong>Código de acompanhamento</strong><code>{created.tracking_code}</code><small>{created.email}</small></div><Button icon={Copy} onClick={copy}>{copied ? 'Copiado' : 'Copiar'}</Button></div>
-              <ErrorMessage message={error} /><Button variant="primary" icon={ArrowRight} onClick={() => switchTab('track')}>Acompanhar serviço</Button>
-              <Button className="another-request" onClick={() => { setCreated(null); setCopied(false) }}>Nova solicitação</Button>
-            </div> : <form onSubmit={create}>
-              <div className="form-grid">
-                <Field label="Nome completo"><input value={request.customer_name} onChange={change('customer_name')} required minLength={2} maxLength={140} placeholder="Seu nome" /></Field>
-                <Field label="E-mail"><input value={request.email} onChange={change('email')} type="email" required maxLength={254} placeholder="voce@exemplo.com" /></Field>
-                <Field label="Telefone"><input value={request.phone} onChange={change('phone')} type="tel" maxLength={40} placeholder="(00) 00000-0000" /></Field>
-                <ModelField value={request.model} onChange={model => setRequest(current => ({ ...current, model }))} />
-                <Field label="Modalidade de envio"><select value={request.delivery_method} onChange={change('delivery_method')}><SelectOptions options={deliveryLabels} /></select></Field>
-                <Field label="Data e hora de preferência" hint="Horário de Brasília"><input type="datetime-local" min={dateInput()} value={request.appointment_at} onChange={change('appointment_at')} required /></Field>
-                <Field label="O que está acontecendo com o drone?" wide><textarea value={request.description} onChange={change('description')} required minLength={3} maxLength={2400} rows={4} placeholder="Descreva o problema ou o serviço de que você precisa." /></Field>
-              </div>
-              <ErrorMessage message={error} />
-              <div className="form-submit-row"><Submit icon={CalendarDays} saving={busy} busyLabel="Enviando…">Solicitar agendamento</Submit></div>
-            </form>}
-          </>}
+        <div className="public-panel-body">
+          <h2>Acompanhe sua manutenção</h2><p className="muted">Informe o código de acompanhamento e o e-mail registrado na ordem.</p>
+          <form onSubmit={track}>
+            <div className="form-grid">
+              <Field label="Código de acompanhamento"><input value={code} required maxLength={30} onChange={event => setCode(event.target.value)} placeholder="DP-…" autoCapitalize="characters" /></Field>
+              <Field label="E-mail"><input type="email" value={email} required maxLength={254} onChange={event => setEmail(event.target.value)} placeholder="voce@exemplo.com" /></Field>
+            </div>
+            {demo && <button type="button" className="plain-link sample-fill" onClick={() => { setCode('DP-EXEMPLO1048'); setEmail('rafael@exemplo.com') }}>Preencher exemplo</button>}
+            <ErrorMessage message={error} />
+            <div className="form-submit-row"><Submit icon={Search} saving={busy} busyLabel="Consultando…">Consultar ordem</Submit></div>
+          </form>
         </div>
       </section>
       {tracked && <article ref={resultRef} tabIndex={-1} aria-labelledby="tracked-order-title" className="panel tracked-panel screen-enter">
@@ -133,8 +77,6 @@ export function PortalPage({ demo, onBack, onLogin, onRequest, onTrack }) {
           <Detail label="Postagem" value={dateTime(tracked.shipped_at)} />
           <Detail label="Recebimento na oficina" value={dateTime(tracked.received_at)} />
           <Detail label="Entrega" value={dateTime(tracked.delivered_at)} />
-          <Detail label="Agendamento" value={dateTime(tracked.appointment_at)} />
-          <Detail label="Situação do agendamento"><Badge value={tracked.appointment_status} options={appointments} /></Detail>
           <Detail label="Modalidade" value={deliveryLabels[tracked.delivery_method]} />
           {tracked.inbound_tracking && <Detail label="Rastreio da postagem" value={tracked.inbound_tracking} />}
           {tracked.outbound_tracking && <Detail label="Rastreio da devolução" value={tracked.outbound_tracking} />}
@@ -214,7 +156,7 @@ export function LoginPage({ client, session, onAccess, onBack, onPortal, onSignO
   return <div className="public-layout">
     <header className="public-header"><Brand onClick={onBack} /><Button icon={ArrowLeft} onClick={onPortal}>Portal do cliente</Button></header>
     <main className="login-layout screen-enter">
-      <section className="login-art"><span className="hero-label"><i aria-hidden="true" />Drone Place</span><h1>Área da oficina</h1><p>Acesse as ordens de serviço, os agendamentos e os orçamentos da equipe.</p></section>
+      <section className="login-art"><span className="hero-label"><i aria-hidden="true" />Drone Place</span><h1>Área da oficina</h1><p>Acesse os clientes, as ordens de serviço e os orçamentos da equipe.</p></section>
       <section className="panel login-card">
         <div className="login-icon"><LockKeyhole size={22} /></div>
         <h2>{isActivation ? 'Ativar convite' : 'Entre na sua conta'}</h2>

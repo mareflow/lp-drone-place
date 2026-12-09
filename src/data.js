@@ -12,13 +12,17 @@ export const statuses = {
   delivered: { label: 'Entregue', color: 'green' },
   cancelled: { label: 'Cancelado', color: 'red' },
 }
-export const appointments = {
-  none: { label: 'Sem agendamento', color: 'slate' },
-  requested: { label: 'Solicitado', color: 'amber' },
-  confirmed: { label: 'Confirmado', color: 'blue' },
-  completed: { label: 'Realizado', color: 'green' },
-  cancelled: { label: 'Cancelado', color: 'red' },
+export const leadSources = {
+  google: 'GOOGLE',
+  facebook: 'FACEBOOK',
+  instagram: 'INSTAGRAM',
+  indicacao: 'INDICAÇÃO',
+  cliente: 'CLIENTE',
+  passante: 'PASSANTE',
+  outros: 'OUTROS',
 }
+export const leadSourceLabel = source => leadSources[source] || 'Não informada'
+export const normalizeEmail = email => (email || '').trim().toLowerCase()
 export const quoteStatuses = {
   draft: { label: 'Rascunho', color: 'slate' },
   sent: { label: 'Enviado', color: 'blue' },
@@ -26,13 +30,8 @@ export const quoteStatuses = {
   declined: { label: 'Recusado', color: 'red' },
 }
 export const events = {
-  created: 'Solicitação registrada',
+  created: 'Ordem registrada',
   update: 'Atualização da oficina',
-  appointment_none: 'Agendamento removido',
-  appointment_requested: 'Agendamento solicitado',
-  appointment_confirmed: 'Agendamento confirmado',
-  appointment_completed: 'Agendamento realizado',
-  appointment_cancelled: 'Agendamento cancelado',
 }
 export const deliveryLabels = { shipping: 'Envio por transportadora ou Correios', dropoff: 'Entrega na oficina' }
 export const models = [
@@ -68,6 +67,24 @@ const demoStaff = [
   { id: 'tech', name: 'Lucas Teixeira', role: 'technician', email: 'lucas@droneplace.example' },
   { id: 'tech2', name: 'Fernanda Alves', role: 'technician', email: 'fernanda@droneplace.example' },
 ]
+const demoSources = Object.keys(leadSources)
+
+function withDemoCustomers(data) {
+  const byEmail = new Map((data.customers || []).map(profile => [profile.email, profile]))
+  const orders = data.orders.map(order => {
+    if (order.customer_id) return order
+    const email = normalizeEmail(order.email)
+    if (!email) return order
+    if (!byEmail.has(email)) {
+      byEmail.set(email, {
+        id: 'cliente-' + order.id, name: order.customer_name, email, phone: order.phone || '',
+        created_at: order.created_at, updated_at: order.updated_at,
+      })
+    }
+    return { ...order, customer_id: byEmail.get(email).id }
+  })
+  return { ...data, orders, customers: [...byEmail.values()] }
+}
 
 function initialDemo() {
   const people = [
@@ -89,16 +106,14 @@ function initialDemo() {
   const orders = rows.map(([customer, model, status, offset, time], index) => {
     const created = dateDays(offset, time)
     const isReceived = !['shipped', 'awaiting_shipping'].includes(status)
-    const appointmentIndex = [5, 6, 7].indexOf(index)
-    const appointmentAt = appointmentIndex >= 0 ? dateDays(appointmentIndex === 2 ? 1 : 0, ['13:30', '15:00', '10:00'][appointmentIndex]) : null
     return {
       id: `demo-${index + 1}`, code: `DP-${1048 - index}`,
       tracking_code: index === 0 ? 'DP-EXEMPLO1048' : `DP-EXEMPLO${1048 - index}`,
       customer_name: customer, email: index === 0 ? 'rafael@exemplo.com' : `${customer.split(' ')[0].toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '')}@exemplo.com`,
       phone: '', serial: '', model,
       description: demoDescription[index % demoDescription.length], delivery_method: index % 2 ? 'dropoff' : 'shipping',
-      status, appointment_status: appointmentIndex === 0 ? 'requested' : appointmentIndex > 0 ? 'confirmed' : 'none',
-      appointment_at: appointmentAt, shipped_at: isReceived || status === 'shipped' ? dateDays(offset - 1, '15:30') : null,
+      status, lead_source: demoSources[index % demoSources.length],
+      shipped_at: isReceived || status === 'shipped' ? dateDays(offset - 1, '15:30') : null,
       received_at: isReceived ? created : null, delivered_at: status === 'delivered' ? dateDays(-index % 6, time) : null,
       inbound_tracking: '', outbound_tracking: '', assigned_to: index % 2 ? 'tech2' : 'tech',
       created_at: created, updated_at: created, public_note: '', internal_note: '',
@@ -118,13 +133,13 @@ function initialDemo() {
     { id: 'fin-2', order_id: 'demo-2', kind: 'income', description: 'Reparo do conjunto do gimbal', amount_cents: 79000, due_on: dateDays(7).slice(0, 10), paid_on: null, method: '' },
     { id: 'fin-3', order_id: null, kind: 'expense', description: 'Peças e insumos da oficina', amount_cents: 28600, due_on: today(), paid_on: today(), method: 'Cartão' },
   ]
-  return { orders, quotes, transactions, staff: demoStaff }
+  return withDemoCustomers({ orders, quotes, transactions, staff: demoStaff })
 }
 
 export function loadDemo() {
   try {
     const stored = JSON.parse(localStorage.getItem('drone-place-demo-1'))
-    if (stored?.orders && stored?.quotes) return stored
+    if (stored?.orders && stored?.quotes) return withDemoCustomers(stored)
   } catch {
     // A fresh simulation works when this browser disables local storage.
   }
@@ -136,9 +151,9 @@ export function storeDemo(data) {
 }
 
 export const blankOrder = {
-  customer_name: '', email: '', phone: '', model: '', serial: '', description: '',
-  status: 'awaiting_shipping', delivery_method: 'shipping', appointment_status: 'none',
-  appointment_at: null, shipped_at: null, received_at: null, delivered_at: null,
+  model: '', serial: '', description: '',
+  status: 'awaiting_shipping', lead_source: null, delivery_method: 'shipping',
+  shipped_at: null, received_at: null, delivered_at: null,
   inbound_tracking: '', outbound_tracking: '', assigned_to: null, public_note: '', internal_note: '',
 }
 
@@ -146,10 +161,23 @@ export function applyDemoChange(data, collection, original, values) {
   const entries = data[collection]
   const now = new Date().toISOString()
   const row = { ...original, ...values, updated_at: now }
+  let customers = data.customers
+  if (collection === 'customers' && entries.some(profile => profile.id !== original?.id && profile.email === row.email)) {
+    throw new Error('Já existe um cliente cadastrado com este e-mail.')
+  }
   if (!original) {
     row.id = crypto.randomUUID()
     row.created_at = now
     if (collection === 'orders') {
+      let profile = customers.find(customer => row.customer_id ? customer.id === row.customer_id : customer.email === row.email)
+      if (!profile) {
+        profile = { id: crypto.randomUUID(), name: row.customer_name, email: row.email, phone: row.phone, created_at: now, updated_at: now }
+        customers = [profile, ...customers]
+      }
+      row.customer_id = profile.id
+      row.customer_name = profile.name
+      row.email = profile.email
+      row.phone = profile.phone
       row.code = `DP-${Math.max(1048, ...entries.map(entry => Number(entry.code.slice(3)) || 0)) + 1}`
       row.tracking_code = trackingToken()
     }
@@ -160,12 +188,11 @@ export function applyDemoChange(data, collection, original, values) {
     const add = (kind, note = '') => newEvents.unshift({ id: crypto.randomUUID(), kind, note, created_at: now })
     if (!original) add('created')
     if (row.status !== (original?.status || 'awaiting_shipping')) add(row.status)
-    if (row.appointment_status !== (original?.appointment_status || 'none') || row.appointment_at !== (original?.appointment_at || null)) add('appointment_' + row.appointment_status)
     if (row.public_note && row.public_note !== original?.public_note) add('update', row.public_note)
     row.events = [...newEvents, ...(original?.events || [])]
   }
   const updated = original ? entries.map(entry => entry.id === original.id ? row : entry) : [row, ...entries]
-  return [{ ...data, [collection]: updated }, row]
+  return [{ ...data, customers, [collection]: updated }, row]
 }
 
 export async function initDatabase() {
@@ -175,7 +202,7 @@ export async function initDatabase() {
   return createClient(config.url, config.key)
 }
 
-const tables = { orders: 'dp_orders', quotes: 'dp_quotes', transactions: 'dp_transactions', staff: 'dp_staff' }
+const tables = { orders: 'dp_orders', customers: 'dp_customers', quotes: 'dp_quotes', transactions: 'dp_transactions', staff: 'dp_staff' }
 export const result = ({ data, error }) => {
   if (error) throw error
   return data
@@ -195,11 +222,11 @@ async function readPages(client, collection, withCreatedAt) {
 }
 
 export async function loadLive(client, isOwner) {
-  const [orders, quotes, transactions, staff] = await Promise.all([
-    readPages(client, 'orders', true), readPages(client, 'quotes', true),
+  const [orders, customers, quotes, transactions, staff] = await Promise.all([
+    readPages(client, 'orders', true), readPages(client, 'customers', true), readPages(client, 'quotes', true),
     isOwner ? readPages(client, 'transactions', true) : [], readPages(client, 'staff', false),
   ])
-  return { orders, quotes, transactions, staff }
+  return { orders, customers, quotes, transactions, staff }
 }
 
 export async function saveLive(client, collection, row, values) {
@@ -209,7 +236,12 @@ export async function saveLive(client, collection, row, values) {
   } else {
     query = query.insert(values)
   }
-  const saved = result(await query.select().maybeSingle())
+  const selection = collection === 'orders' && !row ? '*,customer:dp_customers(*)' : '*'
+  const response = await query.select(selection).maybeSingle()
+  if (collection === 'customers' && response.error?.code === '23505') {
+    throw new Error('Já existe um cliente cadastrado com este e-mail.')
+  }
+  const saved = result(response)
   if (!saved) throw new Error('Este registro foi atualizado em outra sessão. Feche o formulário e atualize a página antes de tentar novamente.')
   return saved
 }
@@ -218,9 +250,9 @@ export async function fetchEvents(client, orderId) {
   return result(await client.from('dp_order_events').select('id,kind,note,created_at').eq('order_id', orderId).order('id', { ascending: false }).limit(100))
 }
 
-export async function portal(action, body) {
-  const response = await fetch('/api/portal/' + action, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+export async function trackOrder(code, email) {
+  const response = await fetch('/api/portal/track', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code, email }),
   })
   const data = await response.json()
   if (!response.ok) throw new Error(data.error || 'Não foi possível concluir a operação.')

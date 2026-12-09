@@ -1,10 +1,21 @@
 import React, { useEffect, useState } from 'react'
-import { ArrowDownLeft, ArrowUpRight, CalendarDays, Check, ClipboardList, Copy, Download, FileText, Mail, Package, Pencil, Plus, Save, Trash2, UserRoundPlus, Wallet } from 'lucide-react'
-import { appointments, blankOrder, dateDays, dateInput, dateOnly, dateTime, deliveryLabels, fromLocal, models, money, quoteStatuses, roles, statuses, timeOnly, today, totalQuote } from './data'
+import { ArrowDownLeft, ArrowRight, ArrowUpRight, CalendarDays, Check, ClipboardList, Copy, Download, FileText, Mail, Package, Pencil, Plus, Save, Trash2, UserRound, UserRoundPlus, Wallet } from 'lucide-react'
+import { blankOrder, dateDays, dateInput, dateOnly, dateTime, deliveryLabels, fromLocal, leadSourceLabel, leadSources, models, money, normalizeEmail, quoteStatuses, roles, statuses, today, totalQuote } from './data'
 import { Avatar, Badge, Button, Empty, ErrorMessage, Field, IconButton, Modal, PageHeading, SearchField, SelectOptions, Submit, Timeline, copyText } from './ui'
 
 const eventFields = { shipped: 'shipped_at', received: 'received_at', delivered: 'delivered_at' }
-const dateFields = ['appointment_at', 'shipped_at', 'received_at', 'delivered_at']
+const dateFields = ['shipped_at', 'received_at', 'delivered_at']
+const blankCustomer = { name: '', email: '', phone: '' }
+const cleanCustomer = profile => ({ name: profile.name.trim(), email: normalizeEmail(profile.email), phone: profile.phone.trim() })
+
+function CustomerFields({ values, setValues }) {
+  const field = key => ({ value: values[key], onChange: event => setValues(current => ({ ...current, [key]: event.target.value })) })
+  return <div className="form-grid">
+    <Field label="Nome do cliente" wide><input {...field('name')} required minLength={2} maxLength={140} placeholder="Nome completo" autoComplete="off" /></Field>
+    <Field label="E-mail do cliente"><input {...field('email')} required type="email" minLength={5} maxLength={254} placeholder="cliente@exemplo.com" autoComplete="off" /></Field>
+    <Field label="Telefone"><input {...field('phone')} type="tel" maxLength={40} placeholder="(00) 00000-0000" autoComplete="off" /></Field>
+  </div>
+}
 
 function useSave(onSave, onDone) {
   const [saving, setSaving] = useState(false)
@@ -31,16 +42,19 @@ export function ModelField({ value, onChange, id = 'drone-models' }) {
   </Field>
 }
 
-export function OrderForm({ order, staff, save, onDone, onClose, scheduling = false }) {
+export function OrderForm({ order, staff, customers, customerId, save, onDone, onClose }) {
   const [values, setValues] = useState(() => ({
     ...blankOrder,
-    ...(order && Object.fromEntries(Object.keys(blankOrder).map(key => [key, order[key]]))),
+    ...(order && Object.fromEntries(Object.keys(blankOrder).map(key => [key, order[key] ?? blankOrder[key]]))),
     ...Object.fromEntries(dateFields.map(key => [key, order?.[key] ? dateInput(order[key]) : ''])),
-    ...(scheduling && !order ? { appointment_status: 'confirmed' } : {}),
   }))
-  const [advanced, setAdvanced] = useState(Boolean(order) || scheduling)
+  const [selectedId, setSelectedId] = useState(customerId || '')
+  const [registering, setRegistering] = useState(!order && !customers.length)
+  const [customerDraft, setCustomerDraft] = useState(blankCustomer)
+  const [advanced, setAdvanced] = useState(Boolean(order))
   const [validation, setValidation] = useState('')
   const saving = useSave(save, onDone)
+  const selectedCustomer = customers.find(profile => profile.id === selectedId)
   const change = (key, value) => setValues(current => ({ ...current, [key]: value }))
   const attr = key => ({ value: values[key] || '', onChange: event => change(key, event.target.value) })
   function changeStatus(event) {
@@ -54,13 +68,8 @@ export function OrderForm({ order, staff, save, onDone, onClose, scheduling = fa
     setValidation('')
     const clean = Object.fromEntries(Object.entries(values).map(([key, value]) => [key, typeof value === 'string' ? value.trim() : value]))
     for (const key of dateFields) clean[key] = fromLocal(clean[key])
-    clean.email = clean.email.toLowerCase()
     clean.assigned_to ||= null
-    if (['completed', 'confirmed', 'requested'].includes(clean.appointment_status) && !clean.appointment_at) {
-      setAdvanced(true)
-      setValidation('Informe a data e hora do agendamento.')
-      return
-    }
+    clean.lead_source ||= null
     if (eventFields[clean.status] && !clean[eventFields[clean.status]]) {
       setValidation('Informe a data e hora da etapa selecionada.')
       return
@@ -70,27 +79,59 @@ export function OrderForm({ order, staff, save, onDone, onClose, scheduling = fa
       setValidation('Confira a ordem das datas de postagem, recebimento e entrega.')
       return
     }
+    if (!order) {
+      const contact = registering ? cleanCustomer(customerDraft) : selectedCustomer
+      if (!contact) {
+        setValidation('Selecione um cliente cadastrado.')
+        return
+      }
+      if (contact.name.length < 2) {
+        setValidation('Informe o nome do cliente.')
+        return
+      }
+      if (registering && customers.some(profile => profile.email === contact.email)) {
+        setValidation('Este e-mail já tem cadastro. Use a opção Selecionar cliente.')
+        return
+      }
+      Object.assign(clean, {
+        customer_id: registering ? null : contact.id,
+        customer_name: contact.name, email: contact.email, phone: contact.phone,
+      })
+    }
     saving.save(clean)
   }
-  return <Modal title={order ? 'Editar ' + order.code : scheduling ? 'Novo agendamento' : 'Nova ordem de serviço'} subtitle="Horários exibidos no fuso de Brasília." onClose={onClose} wide>
+  return <Modal title={order ? 'Editar ' + order.code : 'Nova ordem de serviço'} subtitle="Horários exibidos no fuso de Brasília." onClose={onClose} wide>
     <form onSubmit={submit}>
+      <div className="section-flex customer-form-heading">
+        <h3>Cliente</h3>
+        {!order && customers.length > 0 && <Button icon={registering ? UserRound : UserRoundPlus} onClick={() => { setRegistering(!registering); setValidation('') }}>
+          {registering ? 'Selecionar cliente' : 'Novo cliente'}
+        </Button>}
+      </div>
+      {order
+        ? <div className="order-contact"><strong>{order.customer_name}</strong><span>{order.email}{order.phone && ' · ' + order.phone}</span></div>
+        : registering
+          ? <CustomerFields values={customerDraft} setValues={setCustomerDraft} />
+          : <Field label="Cliente cadastrado"><select value={selectedId} onChange={event => setSelectedId(event.target.value)} required>
+              <option value="">Selecione um cliente</option>
+              {customers.toSorted((a, b) => a.name.localeCompare(b.name, 'pt-BR')).map(profile => <option key={profile.id} value={profile.id}>{profile.name} · {profile.email}</option>)}
+            </select></Field>}
+      <h3 className="form-section-title">Equipamento e atendimento</h3>
       <div className="form-grid">
-        <Field label="Nome do cliente"><input {...attr('customer_name')} required minLength={2} maxLength={140} placeholder="Nome completo" /></Field>
-        <Field label="E-mail do cliente"><input {...attr('email')} required type="email" maxLength={254} placeholder="cliente@exemplo.com" /></Field>
-        <Field label="Telefone"><input {...attr('phone')} type="tel" maxLength={40} placeholder="(00) 00000-0000" /></Field>
         <ModelField value={values.model} onChange={value => change('model', value)} />
         <Field label="Número de série"><input {...attr('serial')} maxLength={100} placeholder="Opcional" /></Field>
+        <Field label="Origem do serviço"><select {...attr('lead_source')} required={!order || Boolean(order.lead_source)}>
+          <option value="">{order ? 'Não informada' : 'Selecione a origem'}</option><SelectOptions options={leadSources} />
+        </select></Field>
         <Field label="Técnico responsável"><select {...attr('assigned_to')}><option value="">Sem responsável</option>{staff.map(member => <option key={member.id} value={member.id}>{member.name}</option>)}</select></Field>
         <Field label="Motivo do serviço" wide><textarea {...attr('description')} required minLength={3} maxLength={2400} rows={3} placeholder="Descreva o problema ou serviço solicitado." /></Field>
         <Field label="Status da ordem"><select value={values.status} onChange={changeStatus}><SelectOptions options={statuses} /></select></Field>
         <Field label="Modalidade"><select {...attr('delivery_method')}><SelectOptions options={deliveryLabels} /></select></Field>
       </div>
-      {!advanced && <Button className="advanced-toggle" icon={CalendarDays} onClick={() => setAdvanced(true)}>Adicionar agendamento e logística</Button>}
+      {!advanced && <Button className="advanced-toggle" icon={Package} onClick={() => setAdvanced(true)}>Adicionar datas e rastreio</Button>}
       {advanced && <>
-        <h3 className="form-section-title">Agendamento e logística</h3>
+        <h3 className="form-section-title">Logística e entrega</h3>
         <div className="form-grid">
-          <Field label="Situação do agendamento"><select {...attr('appointment_status')}><SelectOptions options={appointments} /></select></Field>
-          <Field label="Data e hora do agendamento"><input type="datetime-local" {...attr('appointment_at')} required={['requested', 'confirmed', 'completed'].includes(values.appointment_status)} /></Field>
           <Field label="Data e hora da postagem"><input type="datetime-local" {...attr('shipped_at')} required={values.status === 'shipped'} /></Field>
           <Field label="Rastreio da postagem"><input {...attr('inbound_tracking')} maxLength={100} placeholder="Código dos Correios ou transportadora" /></Field>
           <Field label="Data e hora do recebimento"><input type="datetime-local" {...attr('received_at')} required={values.status === 'received'} /></Field>
@@ -104,12 +145,12 @@ export function OrderForm({ order, staff, save, onDone, onClose, scheduling = fa
         <Field label="Observações internas" hint="Visível para a equipe da oficina."><textarea {...attr('internal_note')} rows={3} maxLength={5000} placeholder="Diagnóstico, peças ou instruções internas." /></Field>
       </div>
       <ErrorMessage message={validation || saving.error} />
-      <div className="modal-actions"><Button onClick={onClose}>Cancelar</Button><Submit icon={Save} saving={saving.saving}>{order ? 'Salvar alterações' : scheduling ? 'Criar agendamento' : 'Criar ordem'}</Submit></div>
+      <div className="modal-actions"><Button onClick={onClose}>Cancelar</Button><Submit icon={Save} saving={saving.saving}>{order ? 'Salvar alterações' : 'Criar ordem'}</Submit></div>
     </form>
   </Modal>
 }
 
-export function OrderDetails({ order, quotes, staff, loadEvents, onClose, onEdit, onQuote, onDownload, onNotify }) {
+export function OrderDetails({ order, quotes, staff, loadEvents, onClose, onEdit, onCustomer, onQuote, onDownload, onNotify }) {
   const [history, setHistory] = useState({ entries: order.events || [], loading: !order.events, error: '' })
   useEffect(() => {
     if (order.events) return
@@ -123,7 +164,10 @@ export function OrderDetails({ order, quotes, staff, loadEvents, onClose, onEdit
     catch { onNotify('Selecione e copie o código exibido.', 'error') }
   }
   return <Modal title={order.code + ' · ' + order.model} subtitle={order.customer_name} onClose={onClose} wide>
-    <div className="order-detail-top"><Badge value={order.status} /><Button icon={Pencil} onClick={onEdit}>Editar ordem</Button></div>
+    <div className="order-detail-top"><Badge value={order.status} /><div className="order-detail-actions">
+      {onCustomer && <Button icon={UserRound} onClick={onCustomer}>Ficha do cliente</Button>}
+      <Button icon={Pencil} onClick={onEdit}>Editar ordem</Button>
+    </div></div>
     <div className="detail-grid">
       <Detail label="E-mail" value={order.email} />
       <Detail label="Telefone" value={order.phone} />
@@ -131,8 +175,7 @@ export function OrderDetails({ order, quotes, staff, loadEvents, onClose, onEdit
       <Detail label="Nº de série" value={order.serial} />
       <Detail label="Técnico responsável" value={staff.find(member => member.id === order.assigned_to)?.name} />
       <Detail label="Modalidade" value={deliveryLabels[order.delivery_method]} />
-      <Detail label="Agendamento" value={order.appointment_at ? dateTime(order.appointment_at) : ''} />
-      <Detail label="Situação do agendamento"><Badge value={order.appointment_status} options={appointments} /></Detail>
+      <Detail label="Origem do serviço" value={leadSourceLabel(order.lead_source)} />
       <Detail label="Postado em" value={dateTime(order.shipped_at)} />
       <Detail label="Recebido em" value={dateTime(order.received_at)} />
       <Detail label="Entregue em" value={dateTime(order.delivered_at)} />
@@ -153,39 +196,66 @@ export function Detail({ label, value, children, wide = false }) {
   return <div className={`detail-item ${wide ? 'wide' : ''}`}><span>{label}</span>{children || <strong>{value || '—'}</strong>}</div>
 }
 
-export function AppointmentsPage({ orders, onOpen, onNew }) {
-  const [tab, setTab] = useState('pending')
-  const scheduled = orders.filter(order => order.appointment_status !== 'none').sort((a, b) => (a.appointment_at || '').localeCompare(b.appointment_at || ''))
-  const filtered = tab === 'pending' ? scheduled.filter(order => ['requested', 'confirmed'].includes(order.appointment_status)) : scheduled
+export function CustomersPage({ customers, orders, onOpen, onNew }) {
+  const [search, setSearch] = useState('')
+  const orderCounts = new Map()
+  for (const order of orders) {
+    orderCounts.set(order.customer_id, (orderCounts.get(order.customer_id) || 0) + 1)
+  }
+  const query = search.trim().toLowerCase()
+  const filtered = customers.filter(profile => [profile.name, profile.email, profile.phone].join(' ').toLowerCase().includes(query))
   return <>
-    <PageHeading title="Agendamentos" description="Confira solicitações e reserve horários para a oficina." actions={<Button variant="primary" icon={Plus} onClick={onNew}>Novo agendamento</Button>} />
+    <PageHeading title="Clientes" description="Cadastre contatos e consulte o histórico de serviço de cada cliente." actions={<Button icon={UserRoundPlus} variant="primary" onClick={onNew}>Novo cliente</Button>} />
     <section className="panel">
-      <div className="inline-tabs"><button className={tab === 'pending' ? 'active' : ''} onClick={() => setTab('pending')}>Pendentes</button><button className={tab === 'all' ? 'active' : ''} onClick={() => setTab('all')}>Todos os agendamentos</button></div>
-      {!filtered.length ? <Empty icon={CalendarDays} title="Nenhum agendamento" text="As solicitações feitas pelo portal aparecem aqui." /> : <div className="table-scroll"><table className="data-table full-table"><thead><tr><th>Data e hora</th><th>Cliente</th><th>Equipamento</th><th>Situação</th><th>Ordem</th></tr></thead><tbody>
-        {filtered.map(order => <tr key={order.id}><td><strong>{dateOnly(order.appointment_at)}</strong><small>{timeOnly(order.appointment_at)}</small></td><td>{order.customer_name}</td><td>{order.model}</td><td><Badge value={order.appointment_status} options={appointments} /></td><td><button className="plain-link" onClick={() => onOpen(order.id)}>{order.code}</button></td></tr>)}
-      </tbody></table></div>}
+      <div className="list-toolbar"><SearchField value={search} onChange={setSearch} placeholder="Buscar por nome, e-mail ou telefone..." /></div>
+      {!filtered.length ? <Empty icon={UserRoundPlus} title={customers.length ? 'Nenhum cliente encontrado' : 'Nenhum cliente cadastrado'} /> : <div className="table-scroll">
+        <table className="data-table full-table customers-table">
+          <thead><tr><th>Cliente</th><th className="customer-phone">Telefone</th><th>Ordens</th><th><span className="sr-only">Ficha do cliente</span></th></tr></thead>
+          <tbody>{filtered.map(profile => <tr key={profile.id} onClick={() => onOpen(profile.id)}>
+            <td><div className="table-identity"><Avatar name={profile.name} size="small" /><div><strong>{profile.name}</strong><small>{profile.email}</small></div></div></td>
+            <td className="customer-phone">{profile.phone || '—'}</td>
+            <td>{orderCounts.get(profile.id) || 0}</td>
+            <td><IconButton icon={ArrowRight} label={'Abrir ficha de ' + profile.name} onClick={event => { event.stopPropagation(); onOpen(profile.id) }} /></td>
+          </tr>)}</tbody>
+        </table>
+      </div>}
+      <div className="table-footer">{filtered.length} {filtered.length === 1 ? 'cliente' : 'clientes'}</div>
     </section>
   </>
 }
 
-export function CustomersPage({ orders, onOpen }) {
-  const [search, setSearch] = useState('')
-  const customers = new Map()
-  for (const order of orders) {
-    const key = order.email.trim().toLowerCase()
-    if (!customers.has(key)) customers.set(key, { name: order.customer_name, email: order.email, phone: order.phone, orders: [] })
-    customers.get(key).orders.push(order)
-  }
-  const filtered = [...customers.values()].filter(customer => [customer.name, customer.email, customer.phone].join(' ').toLowerCase().includes(search.toLowerCase().trim()))
-  return <>
-    <PageHeading title="Clientes" description="Consulte os contatos cadastrados nas ordens da oficina." />
-    <section className="panel">
-      <div className="list-toolbar"><SearchField value={search} onChange={setSearch} placeholder="Buscar por nome, e-mail ou telefone..." /></div>
-      {!filtered.length ? <Empty icon={UserRoundPlus} title="Nenhum cliente encontrado" /> : <div className="table-scroll"><table className="data-table full-table"><thead><tr><th>Cliente</th><th>E-mail</th><th>Telefone</th><th>Ordens</th><th>Última ordem</th></tr></thead><tbody>
-        {filtered.map(customer => <tr key={customer.email}><td><div className="table-identity"><Avatar name={customer.name} size="small" /><strong>{customer.name}</strong></div></td><td>{customer.email}</td><td>{customer.phone || '—'}</td><td>{customer.orders.length}</td><td><button className="plain-link" onClick={() => onOpen(customer.orders[0].id)}>{customer.orders[0].code}</button></td></tr>)}
-      </tbody></table></div>}
+export function CustomerForm({ customer, save, onDone, onClose }) {
+  const [values, setValues] = useState(() => customer ? { name: customer.name, email: customer.email, phone: customer.phone } : blankCustomer)
+  const saving = useSave(input => {
+    const profile = cleanCustomer(input)
+    if (profile.name.length < 2) throw new Error('Informe o nome do cliente.')
+    return save(profile)
+  }, onDone)
+  return <Modal title={customer ? 'Editar cliente' : 'Novo cliente'} onClose={onClose}>
+    <form onSubmit={event => { event.preventDefault(); saving.save(values) }}>
+      <CustomerFields values={values} setValues={setValues} />
+      <ErrorMessage message={saving.error} />
+      <div className="modal-actions"><Button onClick={onClose}>Cancelar</Button><Submit icon={Save} saving={saving.saving}>Salvar cliente</Submit></div>
+    </form>
+  </Modal>
+}
+
+export function CustomerDetails({ customer, orders, onOpenOrder, onNewOrder, onEdit, onClose }) {
+  return <Modal title={customer.name} subtitle="Ficha do cliente" onClose={onClose} wide>
+    <div className="order-detail-top"><Avatar name={customer.name} /><Button icon={Pencil} onClick={onEdit}>Editar cadastro</Button></div>
+    <div className="detail-grid">
+      <Detail label="E-mail" value={customer.email} />
+      <Detail label="Telefone" value={customer.phone} />
+    </div>
+    <section className="detail-section">
+      <div className="section-flex"><h3>Histórico de ordens</h3><Button icon={Plus} onClick={onNewOrder}>Nova ordem</Button></div>
+      {orders.length ? <div className="compact-list customer-orders">{orders.map(order => <div key={order.id}>
+        <span><strong>{order.code}</strong><small>{order.model}</small></span>
+        <Badge value={order.status} />
+        <IconButton icon={ArrowRight} label={'Abrir ordem ' + order.code} onClick={() => onOpenOrder(order.id)} />
+      </div>)}</div> : <p className="muted">Este cliente ainda não tem ordens de serviço.</p>}
     </section>
-  </>
+  </Modal>
 }
 
 export function QuotesPage({ quotes, orders, onEdit, onCreate, onDownload }) {

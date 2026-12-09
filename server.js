@@ -7,6 +7,7 @@ const port = Number(process.env.PORT || 3000)
 
 app.disable('x-powered-by')
 app.use(api)
+app.get('/agendamentos', (request, response) => response.redirect(request.query.demo === undefined ? '/ordens' : '/ordens?demo=1'))
 
 if (process.env.NODE_ENV === 'production') {
   app.use(express.static(resolve('dist')))

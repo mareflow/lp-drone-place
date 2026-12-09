@@ -3,9 +3,16 @@
   "framework": "vite",
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
+  "redirects": [
+    {
+      "source": "/agendamentos",
+      "destination": "/ordens",
+      "permanent": false
+    }
+  ],
   "rewrites": [
     {
-      "source": "/:page(ordens|agendamentos|clientes|orcamentos|financeiro|equipe|entrar|portal)",
+      "source": "/:page(ordens|clientes|orcamentos|financeiro|equipe|entrar|portal)",
       "destination": "/index.html"
     }
   ]

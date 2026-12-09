@@ -120,7 +120,8 @@ export function Submit({ children, saving, icon, variant = 'primary', busyLabel 
 }
 
 export function Timeline({ entries = [] }) {
-  return entries.length ? <ol className="timeline">{entries.map((entry, index) => <li key={entry.id || `${entry.kind}-${index}`}>
+  const updates = entries.filter(entry => !entry.kind.startsWith('appointment_'))
+  return updates.length ? <ol className="timeline">{updates.map((entry, index) => <li key={entry.id || `${entry.kind}-${index}`}>
     <i aria-hidden="true"><Check size={12} /></i><div><strong>{eventLabel(entry.kind)}</strong><time dateTime={entry.created_at}>{dateTime(entry.created_at)}</time>{entry.note && <p>{entry.note}</p>}</div>
   </li>)}</ol> : <p className="muted">Nenhuma atualização registrada.</p>
 }

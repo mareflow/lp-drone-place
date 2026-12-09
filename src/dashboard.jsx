@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react'
-import { ArrowRight, ArrowUpRight, CalendarDays, CalendarRange, CheckCircle2, ChevronDown, ClipboardList, Clock3, Drone, ListFilter, Plus, Radar, Wrench } from 'lucide-react'
-import { appointments, dateInput, dateOnly, relativeDate, statuses, timeOnly, today } from './data'
+import { ArrowRight, ArrowUpRight, CalendarRange, CheckCircle2, ChevronDown, ClipboardList, Clock3, Drone, ListFilter, PackageCheck, Plus, Radar, Tag, Wrench } from 'lucide-react'
+import { dateInput, leadSourceLabel, leadSources, relativeDate, statuses, timeOnly, today } from './data'
 import { Badge, Button, Empty, Hero, IconButton, LinkButton, PageHeading, PanelHeading, SearchField, SelectOptions } from './ui'
 
 const stats = [
@@ -22,6 +22,7 @@ const filters = {
   ...Object.fromEntries([...flowFilters].map(([key, step]) => [key, step.name])),
   ...Object.fromEntries(Object.entries(statuses).map(([key, { label }]) => [key, label])),
 }
+const sourceFilters = { all: 'Todas as origens', ...leadSources, unreported: 'Origem não informada' }
 
 export const isOpen = order => !['cancelled', 'delivered'].includes(order.status)
 export const isDeliveredThisMonth = order => order.status === 'delivered' && order.delivered_at && dateInput(order.delivered_at).slice(0, 7) === today().slice(0, 7)
@@ -31,7 +32,7 @@ export function OrderTable({ orders, onOpen, full = false }) {
   if (!orders.length) return <Empty icon={ClipboardList} title="Nenhuma ordem encontrada" text="As ordens correspondentes aparecem aqui." />
   return <div className="table-scroll">
     <table className={`data-table orders-table ${full ? 'full-table' : ''}`}>
-      <thead><tr><th>Ordem / Equipamento</th><th className="table-customer">Cliente</th><th>Status</th><th className="table-receipt">Recebimento</th><th><span className="sr-only">Detalhes</span></th></tr></thead>
+      <thead><tr><th>Ordem / Equipamento</th><th className="table-customer">Cliente</th><th>Status</th>{full && <th className="table-origin">Origem</th>}<th className="table-receipt">Recebimento</th><th><span className="sr-only">Detalhes</span></th></tr></thead>
       <tbody>{orders.map(order => <tr key={order.id} onClick={() => onOpen(order.id)}>
         <td>
           <div className="table-identity">
@@ -40,7 +41,8 @@ export function OrderTable({ orders, onOpen, full = false }) {
           </div>
         </td>
         <td className="table-customer">{order.customer_name}</td>
-        <td><Badge value={order.status} /></td>
+        <td><Badge value={order.status} />{full && <small className="order-mobile-meta">{leadSourceLabel(order.lead_source)}</small>}</td>
+        {full && <td className="table-origin"><span className="lead-source">{leadSourceLabel(order.lead_source)}</span></td>}
         <td className="table-receipt"><span className="table-date">{relativeDate(order.received_at)}</span>{order.received_at && <small>{timeOnly(order.received_at)}</small>}</td>
         <td><IconButton icon={ArrowRight} label={'Abrir ordem ' + order.code} className="row-arrow" onClick={event => { event.stopPropagation(); onOpen(order.id) }} /></td>
       </tr>)}</tbody>
@@ -94,14 +96,14 @@ function MaintenanceFlow({ open, onOrders }) {
   </section>
 }
 
-export function Dashboard({ data, role, onNew, onOrders, onOpen, onSchedule }) {
+export function Dashboard({ data, role, onNew, onOrders, onOpen }) {
   const [range, setRange] = useState(30)
   const [rangeOpen, setRangeOpen] = useState(false)
   const orders = data.orders
   const open = orders.filter(isOpen)
   const monthly = orders.filter(isDeliveredThisMonth).length
   const values = [open.length, orders.filter(row => row.status === 'repair').length, orders.filter(row => row.status === 'awaiting_approval').length, monthly]
-  const planned = data.orders.filter(row => ['requested', 'confirmed'].includes(row.appointment_status) && row.appointment_at && dateInput(row.appointment_at).slice(0, 10) >= today()).sort((a, b) => new Date(a.appointment_at) - new Date(b.appointment_at)).slice(0, 3)
+  const ready = orders.filter(order => order.status === 'ready').slice(0, 3)
   const recent = orders.filter(order => new Date(order.created_at) >= new Date(Date.now() - range * 86400000)).slice(0, 5)
   return <>
     <PageHeading title={role === 'owner' ? 'Visão geral' : 'Bancada técnica'} description={role === 'owner' ? 'Acompanhe a operação da sua assistência técnica.' : 'Organize os diagnósticos e as manutenções da oficina.'} actions={<>
@@ -133,11 +135,13 @@ export function Dashboard({ data, role, onNew, onOrders, onOpen, onSchedule }) {
 
       <div className="dashboard-side">
         <MaintenanceFlow open={open} onOrders={onOrders} />
-        <section className="panel mini-schedule">
-          <PanelHeading icon={CalendarDays} title="Próximos agendamentos" actions={<IconButton icon={ArrowUpRight} label="Abrir agendamentos" onClick={onSchedule} />} />
-          {planned.length ? <div className="mini-schedule-list">{planned.map(order => <button key={order.id} onClick={() => onOpen(order.id)}>
-            <span className="schedule-time">{timeOnly(order.appointment_at)}</span><span><strong>{order.customer_name}</strong><small>{dateOnly(order.appointment_at)} · {order.model}</small></span><Badge value={order.appointment_status} options={appointments} />
-          </button>)}</div> : <p className="panel-note">Nenhum agendamento pendente.</p>}
+        <section className="panel delivery-panel">
+          <PanelHeading icon={PackageCheck} title="Prontos para entrega" actions={<LinkButton onClick={() => onOrders('ready')}>Ver ordens</LinkButton>} />
+          {ready.length ? <div className="delivery-list">{ready.map(order => <button key={order.id} onClick={() => onOpen(order.id)}>
+            <span className="delivery-order-code">{order.code}</span>
+            <span><strong>{order.customer_name}</strong><small>{order.model}</small></span>
+            <ArrowRight size={15} aria-hidden="true" />
+          </button>)}</div> : <p className="panel-note">Nenhum equipamento pronto para entrega.</p>}
         </section>
       </div>
     </div>
@@ -146,18 +150,26 @@ export function Dashboard({ data, role, onNew, onOrders, onOpen, onSchedule }) {
 
 export function OrdersPage({ orders, filter, setFilter, onNew, onOpen }) {
   const [search, setSearch] = useState('')
+  const [source, setSource] = useState('all')
   const filtered = useMemo(() => orders.filter(row => {
     const group = flowFilters.get(filter)
     let matching = filter === 'all' || row.status === filter
     if (filter === 'open') matching = isOpen(row)
     if (filter === 'this-month') matching = isDeliveredThisMonth(row)
     if (group) matching = group.statuses.includes(row.status)
-    return matching && includes([row.code, row.customer_name, row.model, row.email, row.serial].join(' '), search.trim())
-  }), [orders, filter, search])
+    const sourceMatch = source === 'all' || (source === 'unreported' ? !row.lead_source : row.lead_source === source)
+    return matching && sourceMatch && includes([row.code, row.customer_name, row.model, row.email, row.serial].join(' '), search.trim())
+  }), [orders, filter, source, search])
   return <>
     <PageHeading title="Ordens de serviço" description="Registre e acompanhe o reparo de cada equipamento." actions={<Button icon={Plus} variant="primary" onClick={onNew}>Nova ordem</Button>} />
     <section className="panel">
-      <div className="list-toolbar"><SearchField value={search} onChange={setSearch} /><label className="filter-field"><ListFilter size={17} /><select aria-label="Filtrar por status" value={filter} onChange={event => setFilter(event.target.value)}><SelectOptions options={filters} /></select></label></div>
+      <div className="list-toolbar">
+        <SearchField value={search} onChange={setSearch} />
+        <div className="order-filters">
+          <label className="filter-field"><ListFilter size={17} aria-hidden="true" /><select aria-label="Filtrar por status" value={filter} onChange={event => setFilter(event.target.value)}><SelectOptions options={filters} /></select></label>
+          <label className="filter-field"><Tag size={17} aria-hidden="true" /><select aria-label="Filtrar por origem" value={source} onChange={event => setSource(event.target.value)}><SelectOptions options={sourceFilters} /></select></label>
+        </div>
+      </div>
       <OrderTable orders={filtered} full onOpen={onOpen} />
       <div className="table-footer">{filtered.length} {filtered.length === 1 ? 'ordem' : 'ordens'}</div>
     </section>

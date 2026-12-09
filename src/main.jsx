@@ -1,13 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { ArrowUpRight, Bell, Building2, CalendarDays, CheckCircle2, ChevronDown, ChevronRight, ClipboardList, FileText, LayoutDashboard, LogIn, LogOut, Menu, ShieldCheck, UserRound, Users, Wallet, Wrench, X } from 'lucide-react'
+import { ArrowUpRight, Building2, CheckCircle2, ChevronDown, ChevronRight, ClipboardList, FileText, LayoutDashboard, LogIn, LogOut, Menu, ShieldCheck, UserRound, Users, Wallet, Wrench, X } from 'lucide-react'
 import '@fontsource-variable/inter'
 import '@fontsource-variable/space-grotesk'
 import '@fontsource/ibm-plex-mono/latin-500.css'
 import './styles.css'
-import { applyDemoChange, blankOrder, fetchEvents, initDatabase, loadDemo, loadLive, portal, result, roles, saveLive, storeDemo } from './data'
+import { applyDemoChange, fetchEvents, initDatabase, loadDemo, loadLive, result, roles, saveLive, storeDemo, trackOrder } from './data'
 import { Dashboard, OrdersPage } from './dashboard'
-import { AppointmentsPage, CustomersPage, FinancePage, InviteForm, OrderDetails, OrderForm, QuoteForm, QuotesPage, TeamPage, TransactionForm } from './workshop'
+import { CustomerDetails, CustomerForm, CustomersPage, FinancePage, InviteForm, OrderDetails, OrderForm, QuoteForm, QuotesPage, TeamPage, TransactionForm } from './workshop'
 import { LoginPage, PortalPage } from './portal'
 import { downloadQuote } from './pdf'
 import { Avatar, Brand, Button, Empty, ErrorMessage, IconButton } from './ui'
@@ -15,16 +15,15 @@ import { Avatar, Brand, Button, Empty, ErrorMessage, IconButton } from './ui'
 const navigation = [
   { path: '/', label: 'Visão geral', icon: LayoutDashboard },
   { path: '/ordens', label: 'Ordens de serviço', icon: ClipboardList },
-  { path: '/agendamentos', label: 'Agendamentos', icon: CalendarDays },
   { path: '/clientes', label: 'Clientes', icon: Users },
   { path: '/orcamentos', label: 'Orçamentos', icon: FileText },
   { path: '/financeiro', label: 'Financeiro', icon: Wallet, owner: true },
 ]
 const settings = [{ path: '/equipe', label: 'Equipe', icon: ShieldCheck, owner: true }]
 const currentLocation = () => ({ path: window.location.pathname.replace(/\/$/, '') || '/', demo: new URLSearchParams(window.location.search).has('demo') })
-const blankData = { orders: [], quotes: [], transactions: [], staff: [] }
+const blankData = { orders: [], customers: [], quotes: [], transactions: [], staff: [] }
 
-function Shell({ route, role, person, demo, pending, navigate, onRole, onLogin, onPortal, onSignOut, children }) {
+function Shell({ route, role, person, demo, navigate, onRole, onLogin, onPortal, onSignOut, children }) {
   const [popover, setPopover] = useState('')
   const [mobile, setMobile] = useState(false)
   const mainRef = useRef(null)
@@ -111,10 +110,6 @@ function Shell({ route, role, person, demo, pending, navigate, onRole, onLogin, 
             <span className="portal-label">Portal do cliente</span><span className="portal-label-compact">Portal</span><ArrowUpRight size={16} aria-hidden="true" />
           </Button>
           <div className="top-divider" />
-          <div className="popover-anchor bell-wrap" data-menu-area>
-            <IconButton icon={Bell} label="Solicitações pendentes" className={pending.length ? 'bell-alert' : ''} aria-expanded={popover === 'bell'} onClick={() => setPopover(popover === 'bell' ? '' : 'bell')} />
-            {popover === 'bell' && <div className="popover bell-popover"><strong>Solicitações pendentes</strong><p>{pending.length ? `${pending.length} ${pending.length === 1 ? 'agendamento aguarda' : 'agendamentos aguardam'} confirmação.` : 'Nenhum agendamento aguarda confirmação.'}</p><button onClick={() => open('/agendamentos')}>Ver agendamentos <ChevronRight size={15} /></button></div>}
-          </div>
           <div className="popover-anchor" data-menu-area>
             <button className="top-avatar" onClick={() => setPopover(popover === 'profile' ? '' : 'profile')} aria-label="Abrir menu de perfil" aria-expanded={popover === 'profile'}><Avatar name={person.name} size="small" /></button>
             {popover === 'profile' && profileMenu}
@@ -271,18 +266,25 @@ function App() {
       storeDemo(updated)
       return row
     }
-    const row = await saveLive(client, collection, existing, values)
-    setLiveData(previous => ({
-      ...previous,
-      [collection]: existing ? previous[collection].map(item => item.id === row.id ? row : item) : [row, ...previous[collection]],
-    }))
+    const { customer, ...row } = await saveLive(client, collection, existing, values)
+    setLiveData(previous => {
+      const next = {
+        ...previous,
+        [collection]: existing ? previous[collection].map(item => item.id === row.id ? row : item) : [row, ...previous[collection]],
+      }
+      if (customer && !previous.customers.some(profile => profile.id === customer.id)) {
+        next.customers = [customer, ...previous.customers]
+      }
+      return next
+    })
     return row
   }
 
   const events = useCallback(id => fetchEvents(client, id), [client])
   const openOrder = id => setDialog({ type: 'order', id })
+  const openCustomer = id => setDialog({ type: 'customer', id })
   const close = () => setDialog(null)
-  const addOrder = (scheduling = false) => setDialog({ type: 'edit-order', scheduling })
+  const addOrder = customerId => setDialog({ type: 'edit-order', customerId })
   const openOrders = filter => { setOrderFilter(filter); go('/ordens') }
   const openLogin = () => go('/entrar', false)
   const openPortal = () => go('/portal', demo)
@@ -293,42 +295,40 @@ function App() {
     try { await downloadQuote(quote, order); notify('Orçamento em PDF gerado.') }
     catch { notify('Não foi possível gerar o PDF. Tente novamente.', 'error') }
   }
-  async function request(input) {
-    if (!location.demo) return portal('request', input)
-    const row = await save('orders', null, { ...blankOrder, ...input, appointment_status: 'requested' })
-    return { code: row.code, tracking_code: row.tracking_code, email: row.email }
-  }
   async function track(code, email) {
-    if (!location.demo) return portal('track', { code, email })
+    if (!location.demo) return trackOrder(code, email)
     const row = demoData.orders.find(item => item.tracking_code.toUpperCase() === code && item.email.toLowerCase() === email)
     if (!row) throw new Error('Nenhuma ordem encontrada com este código e e-mail.')
     return row
   }
 
   const openedOrder = data.orders.find(row => row.id === dialog?.id)
+  const openedCustomer = data.customers.find(row => row.id === dialog?.id)
+  const orderCustomer = openedOrder && data.customers.find(row => row.id === openedOrder.customer_id)
   const visiblePage = [...navigation, ...settings].find(page => page.path === path && (!page.owner || role === 'owner'))
   const afterSave = message => () => { close(); notify(message) }
 
   return <>
-    {path === '/portal' ? <PortalPage key={String(location.demo)} demo={location.demo} onBack={() => go('/', true)} onLogin={openLogin} onRequest={request} onTrack={track} />
+    {path === '/portal' ? <PortalPage key={String(location.demo)} demo={location.demo} onBack={() => go('/', true)} onLogin={openLogin} onTrack={track} />
       : path === '/entrar' ? <LoginPage client={client} session={session} onAccess={access} onBack={() => go('/', true)} onPortal={() => go('/portal', false)} onSignOut={signOut} loading={authLoading} />
-      : <Shell route={path} role={role} person={person} demo={demo} pending={data.orders.filter(order => order.appointment_status === 'requested')} navigate={next => { if (next === '/ordens') setOrderFilter('all'); go(next) }} onRole={chooseRole} onLogin={openLogin} onPortal={openPortal} onSignOut={signOut}>
+      : <Shell route={path} role={role} person={person} demo={demo} navigate={next => { if (next === '/ordens') setOrderFilter('all'); go(next) }} onRole={chooseRole} onLogin={openLogin} onPortal={openPortal} onSignOut={signOut}>
         {!demo && <ErrorMessage message={dataError} />}
         {!demo && dataError && <Button onClick={refresh}>Recarregar dados</Button>}
         {!demo && dataLoading && <div className="loading-line" role="status">Carregando dados da oficina…</div>}
         {!visiblePage ? <section className="panel"><Empty title="Página indisponível" text="Abra uma das páginas do seu perfil no menu." action={<Button onClick={() => go('/')}>Voltar à visão geral</Button>} /></section> : <>
-          {path === '/' && <Dashboard data={data} role={role} onNew={() => addOrder()} onOrders={openOrders} onOpen={openOrder} onSchedule={() => go('/agendamentos')} />}
+          {path === '/' && <Dashboard data={data} role={role} onNew={() => addOrder()} onOrders={openOrders} onOpen={openOrder} />}
           {path === '/ordens' && <OrdersPage orders={data.orders} filter={orderFilter} setFilter={setOrderFilter} onNew={() => addOrder()} onOpen={openOrder} />}
-          {path === '/agendamentos' && <AppointmentsPage orders={data.orders} onOpen={openOrder} onNew={() => addOrder(true)} />}
-          {path === '/clientes' && <CustomersPage orders={data.orders} onOpen={openOrder} />}
+          {path === '/clientes' && <CustomersPage customers={data.customers} orders={data.orders} onOpen={openCustomer} onNew={() => setDialog({ type: 'edit-customer' })} />}
           {path === '/orcamentos' && <QuotesPage quotes={data.quotes} orders={data.orders} onCreate={() => newQuote()} onEdit={quote => setDialog({ type: 'quote', quote })} onDownload={exportQuote} />}
           {path === '/financeiro' && <FinancePage transactions={data.transactions} orders={data.orders} onCreate={() => setDialog({ type: 'transaction' })} onEdit={row => setDialog({ type: 'transaction', row })} />}
           {path === '/equipe' && <TeamPage staff={data.staff} onInvite={() => setDialog({ type: 'invite' })} />}
         </>}
       </Shell>}
 
-    {dialog?.type === 'order' && openedOrder && <OrderDetails key={openedOrder.id} order={openedOrder} quotes={data.quotes.filter(quote => quote.order_id === openedOrder.id)} staff={data.staff} loadEvents={events} onClose={close} onEdit={() => setDialog({ type: 'edit-order', id: openedOrder.id })} onQuote={() => newQuote(openedOrder.id)} onDownload={exportQuote} onNotify={notify} />}
-    {dialog?.type === 'edit-order' && <OrderForm order={openedOrder} scheduling={dialog.scheduling} staff={data.staff} save={values => save('orders', openedOrder, values)} onDone={row => { openOrder(row.id); notify(openedOrder ? 'Ordem atualizada.' : 'Ordem cadastrada.') }} onClose={close} />}
+    {dialog?.type === 'order' && openedOrder && <OrderDetails key={openedOrder.id} order={openedOrder} quotes={data.quotes.filter(quote => quote.order_id === openedOrder.id)} staff={data.staff} loadEvents={events} onClose={close} onEdit={() => setDialog({ type: 'edit-order', id: openedOrder.id })} onCustomer={orderCustomer ? () => openCustomer(orderCustomer.id) : undefined} onQuote={() => newQuote(openedOrder.id)} onDownload={exportQuote} onNotify={notify} />}
+    {dialog?.type === 'edit-order' && <OrderForm order={openedOrder} customerId={dialog.customerId} customers={data.customers} staff={data.staff} save={values => save('orders', openedOrder, values)} onDone={row => { openOrder(row.id); notify(openedOrder ? 'Ordem atualizada.' : 'Ordem cadastrada.') }} onClose={close} />}
+    {dialog?.type === 'customer' && openedCustomer && <CustomerDetails customer={openedCustomer} orders={data.orders.filter(order => order.customer_id === openedCustomer.id)} onOpenOrder={openOrder} onNewOrder={() => addOrder(openedCustomer.id)} onEdit={() => setDialog({ type: 'edit-customer', id: openedCustomer.id })} onClose={close} />}
+    {dialog?.type === 'edit-customer' && <CustomerForm customer={openedCustomer} save={values => save('customers', openedCustomer, values)} onDone={row => { openCustomer(row.id); notify(openedCustomer ? 'Cadastro atualizado.' : 'Cliente cadastrado.') }} onClose={openedCustomer ? () => openCustomer(openedCustomer.id) : close} />}
     {dialog?.type === 'quote' && <QuoteForm quote={dialog.quote} orderId={dialog.orderId} orders={data.orders} save={values => save('quotes', dialog.quote, values)} onDone={row => { if (dialog.orderId) openOrder(row.order_id); else close(); notify('Orçamento salvo.') }} onClose={close} />}
     {dialog?.type === 'transaction' && role === 'owner' && <TransactionForm row={dialog.row} orders={data.orders} save={values => save('transactions', dialog.row, values)} onDone={afterSave('Lançamento salvo.')} onClose={close} />}
     {dialog?.type === 'invite' && role === 'owner' && <InviteForm demo={demo} invite={async (email, role) => {

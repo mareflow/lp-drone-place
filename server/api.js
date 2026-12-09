@@ -22,7 +22,6 @@ app.get('/api/config', (_, response) => {
 
 const limits = new Map()
 const retention = 15 * 60 * 1000
-const day = 24 * 60 * 60 * 1000
 
 function limitPortal(request, response, next) {
   const now = Date.now()
@@ -32,8 +31,7 @@ function limitPortal(request, response, next) {
   const address = process.env.VERCEL ? request.get('x-vercel-forwarded-for') || request.ip : request.ip
   const identity = address + request.path
   const record = limits.get(identity) || { expires: now + retention, count: 0 }
-  const maximum = request.path.endsWith('/request') ? 12 : 75
-  if (record.count >= maximum) {
+  if (record.count >= 75) {
     return response.status(429).json({ error: 'Muitas tentativas. Aguarde alguns minutos e tente novamente.' })
   }
   record.count += 1
@@ -44,32 +42,6 @@ function limitPortal(request, response, next) {
 function validText(value, min, max) {
   return typeof value === 'string' && value.trim().length >= min && value.length <= max
 }
-
-app.post('/api/portal/request', limitPortal, async (request, response) => {
-  if (!supabase || !portalSecret) {
-    return response.status(503).json({ error: 'O portal está temporariamente indisponível.' })
-  }
-  const { customer_name, email, phone = '', model, description, delivery_method, appointment_at } = request.body || {}
-  const date = new Date(appointment_at)
-  if (
-    !validText(customer_name, 2, 140) || !validText(email, 5, 254)
-    || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) || !validText(phone, 0, 40)
-    || !validText(model, 2, 120) || !validText(description, 3, 2400)
-    || !['shipping', 'dropoff'].includes(delivery_method)
-    || !Number.isFinite(date.valueOf()) || date <= new Date() || date.valueOf() > Date.now() + 180 * day
-  ) {
-    return response.status(400).json({ error: 'Confira os dados e selecione um horário futuro nos próximos 180 dias.' })
-  }
-  const { data, error } = await supabase.rpc('dp_portal_request', {
-    portal_secret: portalSecret,
-    input: { customer_name, email, phone, model, description, delivery_method, appointment_at: date.toISOString() },
-  })
-  if (error) {
-    console.error('Falha ao registrar solicitação:', error.code)
-    return response.status(502).json({ error: 'Não foi possível registrar o agendamento. Tente novamente em instantes.' })
-  }
-  response.status(201).json(data)
-})
 
 app.post('/api/portal/track', limitPortal, async (request, response) => {
   if (!supabase || !portalSecret) {
