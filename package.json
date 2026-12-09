@@ -1,0 +1,27 @@
+{
+  "name": "drone-place",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --use-env-proxy --env-file-if-exists=.env.local server.js",
+    "build": "vite build",
+    "start": "NODE_ENV=production node --use-env-proxy --env-file-if-exists=.env.local server.js"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "5.3.1",
+    "@fontsource-variable/space-grotesk": "5.3.1",
+    "@fontsource/ibm-plex-mono": "5.3.2",
+    "@supabase/supabase-js": "2.120.0",
+    "express": "5.3.0",
+    "jspdf": "4.2.1",
+    "jspdf-autotable": "5.0.9",
+    "lucide-react": "1.89.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "vite": "8.4.2"
+  },
+  "engines": {
+    "node": "24.x"
+  }
+}

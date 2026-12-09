@@ -1,0 +1,23 @@
+# Drone Place
+
+Sistema de assistência técnica DJI. A oficina registra manualmente agendamentos, postagem, recebimento, diagnóstico, orçamento, reparo e entrega. O portal recebe solicitações e exibe o histórico de uma ordem mediante o código e o e-mail do cliente.
+
+## Acesso
+
+- `/` abre a oficina. Sem uma sessão autorizada, apresenta uma demonstração com dados fictícios, salvos apenas no navegador. O menu do perfil permite alternar entre proprietário e técnico na demonstração.
+- `/entrar` permite à equipe entrar ou ativar um convite. O primeiro proprietário usa o convite de configuração. Um proprietário pode emitir convites vinculados ao e-mail em **Equipe**. A ativação requer uma conta com e-mail confirmado no Supabase Auth.
+- `/portal` usa o banco conectado. `/portal?demo=1` abre a simulação.
+
+A interface exibe os horários no fuso de Brasília. Receitas e despesas são lançadas pelo proprietário. A baixa financeira ocorre quando a data de liquidação é preenchida. Em **Orçamentos**, baixe o PDF e encaminhe ao cliente pelo canal de atendimento da oficina.
+
+## Executar
+
+Instale as dependências com `npm ci`. Configure `.env.local` conforme `.env.example` e execute `npm run dev`. Para servir a versão compilada, use `npm run build` seguido de `npm start`. A porta padrão é 3000.
+
+O projeto Supabase precisa da migração em `supabase/migrations`. O servidor guarda `DRONE_PORTAL_SECRET`. O banco recebe apenas o SHA-256 dessa chave na entrada `portal` de `dp_private.settings`. No Supabase Auth, configure a URL da aplicação e um remetente SMTP próprio para enviar confirmações a toda a equipe.
+
+## Deploy na Vercel
+
+Importe o repositório GitHub como um projeto Vite. O arquivo `vercel.json` define a compilação para `dist` e o acesso direto às páginas da aplicação. A função `api/[...path].js` usa a mesma API do servidor local.
+
+No ambiente Production do projeto, configure `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` e `DRONE_PORTAL_SECRET`. Marque `DRONE_PORTAL_SECRET` como variável sensível. Para a confirmação de e-mail, adicione o domínio publicado e a rota `/entrar` às URLs permitidas no Supabase Auth. As credenciais locais ficam em `.env.local`.

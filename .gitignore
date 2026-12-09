@@ -1,0 +1,13 @@
+node_modules/
+dist/
+.env*
+!.env.example
+generated_images/
+supabase/.temp/
+.vercel/
+shared/
+scratch/
+library-files/
+.agents/
+.codex/
+.aws/
