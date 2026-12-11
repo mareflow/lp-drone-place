@@ -1,39 +1,11 @@
 import React, { useEffect, useState } from 'react'
-import { ArrowDownLeft, ArrowRight, ArrowUpRight, CalendarDays, Check, ClipboardList, Copy, Download, FileText, Mail, Package, Pencil, Plus, Save, Trash2, UserRound, UserRoundPlus, Wallet } from 'lucide-react'
-import { blankOrder, dateDays, dateInput, dateOnly, dateTime, deliveryLabels, fromLocal, leadSourceLabel, leadSources, models, money, normalizeEmail, quoteStatuses, roles, statuses, today, totalQuote } from './data'
-import { Avatar, Badge, Button, Empty, ErrorMessage, Field, IconButton, Modal, PageHeading, SearchField, SelectOptions, Submit, Timeline, copyText } from './ui'
+import { ArrowDownLeft, ArrowUpRight, CalendarDays, Check, ClipboardList, Copy, Download, FileText, Mail, Package, Pencil, Plus, Save, Trash2, UserRound, UserRoundPlus, Wallet } from 'lucide-react'
+import { blankOrder, dateDays, dateInput, dateOnly, dateTime, deliveryLabels, fromLocal, leadSourceLabel, leadSources, models, money, quoteStatuses, roles, statuses, today, totalQuote } from './data'
+import { Avatar, Badge, Button, Detail, Empty, ErrorMessage, Field, IconButton, Modal, PageHeading, SearchField, SelectOptions, Submit, Timeline, copyText, useSave } from './ui'
+import { CustomerForm } from './customers'
 
 const eventFields = { shipped: 'shipped_at', received: 'received_at', delivered: 'delivered_at' }
 const dateFields = ['shipped_at', 'received_at', 'delivered_at']
-const blankCustomer = { name: '', email: '', phone: '' }
-const cleanCustomer = profile => ({ name: profile.name.trim(), email: normalizeEmail(profile.email), phone: profile.phone.trim() })
-
-function CustomerFields({ values, setValues }) {
-  const field = key => ({ value: values[key], onChange: event => setValues(current => ({ ...current, [key]: event.target.value })) })
-  return <div className="form-grid">
-    <Field label="Nome do cliente" wide><input {...field('name')} required minLength={2} maxLength={140} placeholder="Nome completo" autoComplete="off" /></Field>
-    <Field label="E-mail do cliente"><input {...field('email')} required type="email" minLength={5} maxLength={254} placeholder="cliente@exemplo.com" autoComplete="off" /></Field>
-    <Field label="Telefone"><input {...field('phone')} type="tel" maxLength={40} placeholder="(00) 00000-0000" autoComplete="off" /></Field>
-  </div>
-}
-
-function useSave(onSave, onDone) {
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState('')
-  async function save(values) {
-    setError('')
-    setSaving(true)
-    try {
-      const row = await onSave(values)
-      onDone(row)
-    } catch (issue) {
-      setError(issue.message || 'Não foi possível salvar.')
-    } finally {
-      setSaving(false)
-    }
-  }
-  return { save, saving, error }
-}
 
 export function ModelField({ value, onChange, id = 'drone-models' }) {
   return <Field label="Modelo do drone">
@@ -42,15 +14,14 @@ export function ModelField({ value, onChange, id = 'drone-models' }) {
   </Field>
 }
 
-export function OrderForm({ order, staff, customers, customerId, save, onDone, onClose }) {
+export function OrderForm({ order, staff, customers, customerId, save, registerCustomer, onDone, onClose }) {
   const [values, setValues] = useState(() => ({
     ...blankOrder,
     ...(order && Object.fromEntries(Object.keys(blankOrder).map(key => [key, order[key] ?? blankOrder[key]]))),
     ...Object.fromEntries(dateFields.map(key => [key, order?.[key] ? dateInput(order[key]) : ''])),
   }))
   const [selectedId, setSelectedId] = useState(customerId || '')
-  const [registering, setRegistering] = useState(!order && !customers.length)
-  const [customerDraft, setCustomerDraft] = useState(blankCustomer)
+  const [registering, setRegistering] = useState(false)
   const [advanced, setAdvanced] = useState(Boolean(order))
   const [validation, setValidation] = useState('')
   const saving = useSave(save, onDone)
@@ -80,42 +51,33 @@ export function OrderForm({ order, staff, customers, customerId, save, onDone, o
       return
     }
     if (!order) {
-      const contact = registering ? cleanCustomer(customerDraft) : selectedCustomer
-      if (!contact) {
+      if (!selectedCustomer) {
         setValidation('Selecione um cliente cadastrado.')
         return
       }
-      if (contact.name.length < 2) {
-        setValidation('Informe o nome do cliente.')
-        return
-      }
-      if (registering && customers.some(profile => profile.email === contact.email)) {
-        setValidation('Este e-mail já tem cadastro. Use a opção Selecionar cliente.')
-        return
-      }
-      Object.assign(clean, {
-        customer_id: registering ? null : contact.id,
-        customer_name: contact.name, email: contact.email, phone: contact.phone,
-      })
+      clean.customer_id = selectedCustomer.id
     }
     saving.save(clean)
   }
+  if (registering) {
+    return <CustomerForm inline save={registerCustomer} onDone={profile => {
+      setSelectedId(profile.id)
+      setRegistering(false)
+    }} onClose={() => setRegistering(false)} />
+  }
+
   return <Modal title={order ? 'Editar ' + order.code : 'Nova ordem de serviço'} subtitle="Horários exibidos no fuso de Brasília." onClose={onClose} wide>
     <form onSubmit={submit}>
       <div className="section-flex customer-form-heading">
         <h3>Cliente</h3>
-        {!order && customers.length > 0 && <Button icon={registering ? UserRound : UserRoundPlus} onClick={() => { setRegistering(!registering); setValidation('') }}>
-          {registering ? 'Selecionar cliente' : 'Novo cliente'}
-        </Button>}
+        {!order && <Button icon={UserRoundPlus} onClick={() => { setRegistering(true); setValidation('') }}>Novo cliente</Button>}
       </div>
       {order
         ? <div className="order-contact"><strong>{order.customer_name}</strong><span>{order.email}{order.phone && ' · ' + order.phone}</span></div>
-        : registering
-          ? <CustomerFields values={customerDraft} setValues={setCustomerDraft} />
-          : <Field label="Cliente cadastrado"><select value={selectedId} onChange={event => setSelectedId(event.target.value)} required>
-              <option value="">Selecione um cliente</option>
-              {customers.toSorted((a, b) => a.name.localeCompare(b.name, 'pt-BR')).map(profile => <option key={profile.id} value={profile.id}>{profile.name} · {profile.email}</option>)}
-            </select></Field>}
+        : <Field label="Cliente cadastrado"><select value={selectedId} onChange={event => setSelectedId(event.target.value)} required>
+            <option value="">Selecione um cliente</option>
+            {customers.toSorted((a, b) => a.name.localeCompare(b.name, 'pt-BR')).map(profile => <option key={profile.id} value={profile.id}>{profile.name} · {profile.email}</option>)}
+          </select></Field>}
       <h3 className="form-section-title">Equipamento e atendimento</h3>
       <div className="form-grid">
         <ModelField value={values.model} onChange={value => change('model', value)} />
@@ -189,72 +151,6 @@ export function OrderDetails({ order, quotes, staff, loadEvents, onClose, onEdit
       {quotes.length ? <div className="compact-list">{quotes.map(quote => <div key={quote.id}><span><strong>{quote.code}</strong><small>{money(totalQuote(quote))}</small></span><Badge value={quote.status} options={quoteStatuses} /><IconButton icon={Download} label={'Baixar PDF ' + quote.code} onClick={() => onDownload(quote, order)} /></div>)}</div> : <p className="muted">Nenhum orçamento para esta ordem.</p>}
     </section>
     <section className="detail-section"><h3>Histórico da ordem</h3><ErrorMessage message={history.error} />{history.loading ? <p className="muted">Carregando histórico…</p> : <Timeline entries={history.entries} />}</section>
-  </Modal>
-}
-
-export function Detail({ label, value, children, wide = false }) {
-  return <div className={`detail-item ${wide ? 'wide' : ''}`}><span>{label}</span>{children || <strong>{value || '—'}</strong>}</div>
-}
-
-export function CustomersPage({ customers, orders, onOpen, onNew }) {
-  const [search, setSearch] = useState('')
-  const orderCounts = new Map()
-  for (const order of orders) {
-    orderCounts.set(order.customer_id, (orderCounts.get(order.customer_id) || 0) + 1)
-  }
-  const query = search.trim().toLowerCase()
-  const filtered = customers.filter(profile => [profile.name, profile.email, profile.phone].join(' ').toLowerCase().includes(query))
-  return <>
-    <PageHeading title="Clientes" description="Cadastre contatos e consulte o histórico de serviço de cada cliente." actions={<Button icon={UserRoundPlus} variant="primary" onClick={onNew}>Novo cliente</Button>} />
-    <section className="panel">
-      <div className="list-toolbar"><SearchField value={search} onChange={setSearch} placeholder="Buscar por nome, e-mail ou telefone..." /></div>
-      {!filtered.length ? <Empty icon={UserRoundPlus} title={customers.length ? 'Nenhum cliente encontrado' : 'Nenhum cliente cadastrado'} /> : <div className="table-scroll">
-        <table className="data-table full-table customers-table">
-          <thead><tr><th>Cliente</th><th className="customer-phone">Telefone</th><th>Ordens</th><th><span className="sr-only">Ficha do cliente</span></th></tr></thead>
-          <tbody>{filtered.map(profile => <tr key={profile.id} onClick={() => onOpen(profile.id)}>
-            <td><div className="table-identity"><Avatar name={profile.name} size="small" /><div><strong>{profile.name}</strong><small>{profile.email}</small></div></div></td>
-            <td className="customer-phone">{profile.phone || '—'}</td>
-            <td>{orderCounts.get(profile.id) || 0}</td>
-            <td><IconButton icon={ArrowRight} label={'Abrir ficha de ' + profile.name} onClick={event => { event.stopPropagation(); onOpen(profile.id) }} /></td>
-          </tr>)}</tbody>
-        </table>
-      </div>}
-      <div className="table-footer">{filtered.length} {filtered.length === 1 ? 'cliente' : 'clientes'}</div>
-    </section>
-  </>
-}
-
-export function CustomerForm({ customer, save, onDone, onClose }) {
-  const [values, setValues] = useState(() => customer ? { name: customer.name, email: customer.email, phone: customer.phone } : blankCustomer)
-  const saving = useSave(input => {
-    const profile = cleanCustomer(input)
-    if (profile.name.length < 2) throw new Error('Informe o nome do cliente.')
-    return save(profile)
-  }, onDone)
-  return <Modal title={customer ? 'Editar cliente' : 'Novo cliente'} onClose={onClose}>
-    <form onSubmit={event => { event.preventDefault(); saving.save(values) }}>
-      <CustomerFields values={values} setValues={setValues} />
-      <ErrorMessage message={saving.error} />
-      <div className="modal-actions"><Button onClick={onClose}>Cancelar</Button><Submit icon={Save} saving={saving.saving}>Salvar cliente</Submit></div>
-    </form>
-  </Modal>
-}
-
-export function CustomerDetails({ customer, orders, onOpenOrder, onNewOrder, onEdit, onClose }) {
-  return <Modal title={customer.name} subtitle="Ficha do cliente" onClose={onClose} wide>
-    <div className="order-detail-top"><Avatar name={customer.name} /><Button icon={Pencil} onClick={onEdit}>Editar cadastro</Button></div>
-    <div className="detail-grid">
-      <Detail label="E-mail" value={customer.email} />
-      <Detail label="Telefone" value={customer.phone} />
-    </div>
-    <section className="detail-section">
-      <div className="section-flex"><h3>Histórico de ordens</h3><Button icon={Plus} onClick={onNewOrder}>Nova ordem</Button></div>
-      {orders.length ? <div className="compact-list customer-orders">{orders.map(order => <div key={order.id}>
-        <span><strong>{order.code}</strong><small>{order.model}</small></span>
-        <Badge value={order.status} />
-        <IconButton icon={ArrowRight} label={'Abrir ordem ' + order.code} onClick={() => onOpenOrder(order.id)} />
-      </div>)}</div> : <p className="muted">Este cliente ainda não tem ordens de serviço.</p>}
-    </section>
   </Modal>
 }
 

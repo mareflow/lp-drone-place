@@ -161,19 +161,21 @@ export function applyDemoChange(data, collection, original, values) {
   const entries = data[collection]
   const now = new Date().toISOString()
   const row = { ...original, ...values, updated_at: now }
-  let customers = data.customers
-  if (collection === 'customers' && entries.some(profile => profile.id !== original?.id && profile.email === row.email)) {
-    throw new Error('Já existe um cliente cadastrado com este e-mail.')
+  if (collection === 'customers') {
+    const otherProfiles = entries.filter(profile => profile.id !== original?.id)
+    if (otherProfiles.some(profile => profile.email === row.email)) {
+      throw new Error('Já existe um cliente cadastrado com este e-mail.')
+    }
+    if (row.document && otherProfiles.some(profile => profile.document === row.document)) {
+      throw new Error('Já existe um cliente cadastrado com este CPF ou CNPJ.')
+    }
   }
   if (!original) {
     row.id = crypto.randomUUID()
     row.created_at = now
     if (collection === 'orders') {
-      let profile = customers.find(customer => row.customer_id ? customer.id === row.customer_id : customer.email === row.email)
-      if (!profile) {
-        profile = { id: crypto.randomUUID(), name: row.customer_name, email: row.email, phone: row.phone, created_at: now, updated_at: now }
-        customers = [profile, ...customers]
-      }
+      const profile = data.customers.find(customer => customer.id === row.customer_id)
+      if (!profile) throw new Error('Selecione um cliente cadastrado.')
       row.customer_id = profile.id
       row.customer_name = profile.name
       row.email = profile.email
@@ -192,7 +194,7 @@ export function applyDemoChange(data, collection, original, values) {
     row.events = [...newEvents, ...(original?.events || [])]
   }
   const updated = original ? entries.map(entry => entry.id === original.id ? row : entry) : [row, ...entries]
-  return [{ ...data, customers, [collection]: updated }, row]
+  return [{ ...data, [collection]: updated }, row]
 }
 
 export async function initDatabase() {
@@ -203,6 +205,9 @@ export async function initDatabase() {
 }
 
 const tables = { orders: 'dp_orders', customers: 'dp_customers', quotes: 'dp_quotes', transactions: 'dp_transactions', staff: 'dp_staff' }
+const customerListColumns = ['id', 'name', 'email', 'phone', 'customer_type', 'activity', 'city', 'state', 'created_at', 'updated_at']
+export const customerSummary = profile => Object.fromEntries(customerListColumns.map(key => [key, profile[key]]))
+
 export const result = ({ data, error }) => {
   if (error) throw error
   return data
@@ -211,9 +216,10 @@ export const result = ({ data, error }) => {
 async function readPages(client, collection, withCreatedAt) {
   let rows = []
   const size = 200
+  const columns = collection === 'customers' ? customerListColumns.join(',') : '*'
   for (let start = 0; ; start += size) {
     const sortColumn = withCreatedAt ? 'created_at' : 'id'
-    let query = client.from(tables[collection]).select('*').order(sortColumn, { ascending: false })
+    let query = client.from(tables[collection]).select(columns).order(sortColumn, { ascending: false })
     if (withCreatedAt) query = query.order('id', { ascending: false })
     const page = result(await query.range(start, start + size - 1))
     rows = rows.concat(page)
@@ -236,14 +242,20 @@ export async function saveLive(client, collection, row, values) {
   } else {
     query = query.insert(values)
   }
-  const selection = collection === 'orders' && !row ? '*,customer:dp_customers(*)' : '*'
-  const response = await query.select(selection).maybeSingle()
+  const response = await query.select().maybeSingle()
   if (collection === 'customers' && response.error?.code === '23505') {
+    if (response.error.message.includes('dp_customers_document_key')) {
+      throw new Error('Já existe um cliente cadastrado com este CPF ou CNPJ.')
+    }
     throw new Error('Já existe um cliente cadastrado com este e-mail.')
   }
   const saved = result(response)
   if (!saved) throw new Error('Este registro foi atualizado em outra sessão. Feche o formulário e atualize a página antes de tentar novamente.')
   return saved
+}
+
+export async function fetchCustomer(client, id) {
+  return result(await client.from(tables.customers).select('*').eq('id', id).single())
 }
 
 export async function fetchEvents(client, orderId) {

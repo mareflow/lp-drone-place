@@ -405,6 +405,13 @@ button.stat-card:hover { border-color: color-mix(in srgb, var(--metric) 70%, #09
 .form-section-title { font: 700 16px/1.25 var(--display); margin: 20px 0 12px; }
 .customer-form-heading { margin-bottom: 9px; }
 .customer-form-heading h3 { font: 700 16px/1.25 var(--display); }
+.profile-section + .profile-section { border-top: 1px solid var(--border-subtle); margin-top: 20px; padding-top: 16px; }
+.profile-section > h3, .profile-section > .section-flex { margin-bottom: 12px; }
+.profile-section h3 { font: 700 16px/1.25 var(--display); }
+.profile-form .modal-actions { position: sticky; bottom: -23px; z-index: 2; padding-bottom: 10px; background: var(--surface); }
+.fleet-fields { display: grid; gap: 10px; }
+.fleet-row { display: grid; grid-template-columns: minmax(0, 1fr) 100px 34px; align-items: end; gap: 8px; }
+.fleet-row .icon-button { margin-bottom: 3px; }
 .order-contact { display: grid; gap: 5px; color: var(--text); font-size: 13px; overflow-wrap: anywhere; }
 .order-contact > span { color: var(--muted); font-size: 12px; }
 .advanced-toggle { margin-top: 13px; }
@@ -613,10 +620,10 @@ button.stat-card:hover { border-color: color-mix(in srgb, var(--metric) 70%, #09
   .flow-body { grid-template-columns: 109px minmax(0, 1fr); padding-inline: 14px; gap: 13px; }
   .data-table:not(.orders-table) { min-width: 545px; }
   .data-table.customers-table { min-width: 0; table-layout: fixed; white-space: normal; overflow-wrap: anywhere; }
-  .customers-table .customer-phone { display: none; }
+  .customers-table :is(.customer-phone, .customer-segment, .customer-location) { display: none; }
   .customers-table :is(th, td) { padding-inline: 7px; }
   .customers-table :is(th, td):first-child { padding-left: 10px; }
-  .customers-table th:nth-child(3) { width: 58px; }
+  .customers-table th.customer-order-count { width: 58px; }
   .customers-table th:last-child { width: 45px; }
   .customers-table .table-identity { gap: 6px; }
   .orders-table { table-layout: fixed; }
@@ -635,6 +642,8 @@ button.stat-card:hover { border-color: color-mix(in srgb, var(--metric) 70%, #09
   .panel-heading { padding-inline: 12px; }
   .panel-heading h2 { font-size: 16px; }
   .modal-inner { padding: 16px; }
+  .profile-form .modal-actions { bottom: -16px; }
+  .fleet-row { grid-template-columns: minmax(0, 1fr) 82px 34px; gap: 5px; }
   .modal-heading h2 { font-size: 21px; }
   .form-grid { grid-template-columns: 1fr; gap: 11px; }
   .field input, .field select, .field textarea { font-size: 16px; }

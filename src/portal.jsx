@@ -1,8 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, Check, Drone, KeyRound, LockKeyhole, Package, Search, ShieldCheck, Truck } from 'lucide-react'
 import { dateTime, deliveryLabels, result } from './data'
-import { Badge, Brand, Button, ErrorMessage, Field, Hero, Submit, SuccessMessage, Timeline } from './ui'
-import { Detail } from './workshop'
+import { Badge, Brand, Button, Detail, ErrorMessage, Field, Hero, Submit, SuccessMessage, Timeline } from './ui'
 
 const flow = [['Envio', Truck], ['Recebimento', Package], ['Manutenção', Drone], ['Entrega', ShieldCheck]]
 const orderStage = {

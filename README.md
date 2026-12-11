@@ -8,7 +8,7 @@ Sistema de assistência técnica DJI. A oficina registra clientes, postagem, rec
 - `/entrar` permite à equipe entrar ou ativar um convite. O primeiro proprietário usa o convite de configuração. Um proprietário pode emitir convites vinculados ao e-mail em **Equipe**. A ativação requer uma conta com e-mail confirmado no Supabase Auth.
 - `/portal` usa o banco conectado. `/portal?demo=1` abre a simulação.
 
-Em **Clientes**, cadastre o contato e consulte suas ordens na ficha. Na criação da ordem, escolha o cliente e a origem. Os filtros de origem e status podem ser usados juntos. A interface exibe os horários no fuso de Brasília. Receitas e despesas são lançadas pelo proprietário. A baixa financeira ocorre quando a data de liquidação é preenchida. Em **Orçamentos**, baixe o PDF e encaminhe ao cliente pelo canal de atendimento da oficina.
+Em **Clientes**, cadastre pessoas físicas ou jurídicas, CPF ou CNPJ, ramo de atividade, contatos e endereço. Para empresas, a ficha também reúne razão social, responsável pelo contato, porte e frota por modelo. O histórico de ordens fica na ficha do cliente. Na criação da ordem, escolha o cliente e a origem. Os filtros de origem e status podem ser usados juntos. A interface exibe os horários no fuso de Brasília. Receitas e despesas são lançadas pelo proprietário. A baixa financeira ocorre quando a data de liquidação é preenchida. Em **Orçamentos**, baixe o PDF e encaminhe ao cliente pelo canal de atendimento da oficina.
 
 ## Executar
 

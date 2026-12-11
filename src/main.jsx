@@ -5,9 +5,10 @@ import '@fontsource-variable/inter'
 import '@fontsource-variable/space-grotesk'
 import '@fontsource/ibm-plex-mono/latin-500.css'
 import './styles.css'
-import { applyDemoChange, fetchEvents, initDatabase, loadDemo, loadLive, result, roles, saveLive, storeDemo, trackOrder } from './data'
+import { applyDemoChange, customerSummary, fetchCustomer, fetchEvents, initDatabase, loadDemo, loadLive, result, roles, saveLive, storeDemo, trackOrder } from './data'
 import { Dashboard, OrdersPage } from './dashboard'
-import { CustomerDetails, CustomerForm, CustomersPage, FinancePage, InviteForm, OrderDetails, OrderForm, QuoteForm, QuotesPage, TeamPage, TransactionForm } from './workshop'
+import { CustomerForm, CustomerProfileDialog, CustomersPage } from './customers'
+import { FinancePage, InviteForm, OrderDetails, OrderForm, QuoteForm, QuotesPage, TeamPage, TransactionForm } from './workshop'
 import { LoginPage, PortalPage } from './portal'
 import { downloadQuote } from './pdf'
 import { Avatar, Brand, Button, Empty, ErrorMessage, IconButton } from './ui'
@@ -266,21 +267,17 @@ function App() {
       storeDemo(updated)
       return row
     }
-    const { customer, ...row } = await saveLive(client, collection, existing, values)
-    setLiveData(previous => {
-      const next = {
-        ...previous,
-        [collection]: existing ? previous[collection].map(item => item.id === row.id ? row : item) : [row, ...previous[collection]],
-      }
-      if (customer && !previous.customers.some(profile => profile.id === customer.id)) {
-        next.customers = [customer, ...previous.customers]
-      }
-      return next
-    })
+    const row = await saveLive(client, collection, existing, values)
+    const listRow = collection === 'customers' ? customerSummary(row) : row
+    setLiveData(previous => ({
+      ...previous,
+      [collection]: existing ? previous[collection].map(item => item.id === listRow.id ? listRow : item) : [listRow, ...previous[collection]],
+    }))
     return row
   }
 
   const events = useCallback(id => fetchEvents(client, id), [client])
+  const loadCustomer = useCallback(id => fetchCustomer(client, id), [client])
   const openOrder = id => setDialog({ type: 'order', id })
   const openCustomer = id => setDialog({ type: 'customer', id })
   const close = () => setDialog(null)
@@ -326,9 +323,16 @@ function App() {
       </Shell>}
 
     {dialog?.type === 'order' && openedOrder && <OrderDetails key={openedOrder.id} order={openedOrder} quotes={data.quotes.filter(quote => quote.order_id === openedOrder.id)} staff={data.staff} loadEvents={events} onClose={close} onEdit={() => setDialog({ type: 'edit-order', id: openedOrder.id })} onCustomer={orderCustomer ? () => openCustomer(orderCustomer.id) : undefined} onQuote={() => newQuote(openedOrder.id)} onDownload={exportQuote} onNotify={notify} />}
-    {dialog?.type === 'edit-order' && <OrderForm order={openedOrder} customerId={dialog.customerId} customers={data.customers} staff={data.staff} save={values => save('orders', openedOrder, values)} onDone={row => { openOrder(row.id); notify(openedOrder ? 'Ordem atualizada.' : 'Ordem cadastrada.') }} onClose={close} />}
-    {dialog?.type === 'customer' && openedCustomer && <CustomerDetails customer={openedCustomer} orders={data.orders.filter(order => order.customer_id === openedCustomer.id)} onOpenOrder={openOrder} onNewOrder={() => addOrder(openedCustomer.id)} onEdit={() => setDialog({ type: 'edit-customer', id: openedCustomer.id })} onClose={close} />}
-    {dialog?.type === 'edit-customer' && <CustomerForm customer={openedCustomer} save={values => save('customers', openedCustomer, values)} onDone={row => { openCustomer(row.id); notify(openedCustomer ? 'Cadastro atualizado.' : 'Cliente cadastrado.') }} onClose={openedCustomer ? () => openCustomer(openedCustomer.id) : close} />}
+    {dialog?.type === 'edit-order' && <OrderForm order={openedOrder} customerId={dialog.customerId} customers={data.customers} staff={data.staff} save={values => save('orders', openedOrder, values)} registerCustomer={values => save('customers', null, values)} onDone={row => { openOrder(row.id); notify(openedOrder ? 'Ordem atualizada.' : 'Ordem cadastrada.') }} onClose={close} />}
+    {openedCustomer && ['customer', 'edit-customer'].includes(dialog?.type) && <CustomerProfileDialog
+      key={openedCustomer.id} summary={openedCustomer} editing={dialog.type === 'edit-customer'} loadProfile={demo ? undefined : loadCustomer}
+      orders={data.orders.filter(order => order.customer_id === openedCustomer.id)} onOpenOrder={openOrder} onNewOrder={() => addOrder(openedCustomer.id)}
+      onEdit={() => setDialog({ type: 'edit-customer', id: openedCustomer.id })}
+      onSave={(profile, values) => save('customers', profile, values)}
+      onSaved={row => { openCustomer(row.id); notify('Cadastro atualizado.') }}
+      onClose={dialog.type === 'edit-customer' ? () => openCustomer(openedCustomer.id) : close}
+    />}
+    {dialog?.type === 'edit-customer' && !dialog.id && <CustomerForm save={values => save('customers', null, values)} onDone={row => { openCustomer(row.id); notify('Cliente cadastrado.') }} onClose={close} />}
     {dialog?.type === 'quote' && <QuoteForm quote={dialog.quote} orderId={dialog.orderId} orders={data.orders} save={values => save('quotes', dialog.quote, values)} onDone={row => { if (dialog.orderId) openOrder(row.order_id); else close(); notify('Orçamento salvo.') }} onClose={close} />}
     {dialog?.type === 'transaction' && role === 'owner' && <TransactionForm row={dialog.row} orders={data.orders} save={values => save('transactions', dialog.row, values)} onDone={afterSave('Lançamento salvo.')} onClose={close} />}
     {dialog?.type === 'invite' && role === 'owner' && <InviteForm demo={demo} invite={async (email, role) => {

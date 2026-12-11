@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useRef } from 'react'
+import React, { useEffect, useId, useRef, useState } from 'react'
 import { ArrowUpRight, Check, ChevronRight, CircleAlert, ClipboardList, Drone, LoaderCircle, Search, X } from 'lucide-react'
 import { dateTime, eventLabel, initials, statuses } from './data'
 
@@ -87,6 +87,30 @@ export function SuccessMessage({ children }) {
 
 export function Field({ label, children, wide = false, hint }) {
   return <label className={`field ${wide ? 'wide' : ''}`}><span>{label}</span>{children}{hint && <small>{hint}</small>}</label>
+}
+
+export function Detail({ label, value, children, wide = false }) {
+  return <div className={`detail-item ${wide ? 'wide' : ''}`}><span>{label}</span>{children || <strong>{value || '—'}</strong>}</div>
+}
+
+export function useSave(onSave, onDone) {
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+
+  async function save(values) {
+    setError('')
+    setSaving(true)
+    try {
+      const row = await onSave(values)
+      onDone(row)
+    } catch (issue) {
+      setError(issue.message || 'Não foi possível salvar.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return { save, saving, error }
 }
 
 export function SearchField({ value, onChange, placeholder = 'Buscar por ordem, cliente ou drone...' }) {
